@@ -1,5 +1,5 @@
 -- Christmas Event Helper v2
--- F5 arrows | F6 Process | F7 buttons | F8 X-RAY | F9 upgrades | F10 prestige | Insert hide
+-- F4 gifts | F5 arrows | F6 Process | F7 buttons | F8 X-RAY | F9 upgrades | F10 prestige | Insert hide
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -57,6 +57,7 @@ local state = {
     autoBuyButtons = false,
     autoBuyUpgrades = false,
     autoPrestige = false,
+    autoOpenGifts = false,
 }
 
 local CFG = {
@@ -556,7 +557,7 @@ screenGui.ResetOnSpawn = false
 screenGui.Parent = guiParent
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 290, 0, 558)
+frame.Size = UDim2.new(0, 290, 0, 618)
 frame.Position = UDim2.new(0.05, 0, 0.08, 0)
 frame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
 frame.BorderSizePixel = 0
@@ -619,10 +620,11 @@ createToggle("Arrow Minigame (F5)", 226, "autoArrows")
 createToggle("Auto-Buy Buttons (F7)", 264, "autoBuyButtons")
 createToggle("Auto-Buy Upgrades (F9)", 302, "autoBuyUpgrades")
 createToggle("Auto-Prestige (F10)", 340, "autoPrestige")
+createToggle("Auto-Open Gifts (F4)", 378, "autoOpenGifts")
 
 local speedLabel = Instance.new("TextLabel")
 speedLabel.Size = UDim2.new(0.45, 0, 0, 24)
-speedLabel.Position = UDim2.new(0, 10, 0, 380)
+speedLabel.Position = UDim2.new(0, 10, 0, 418)
 speedLabel.BackgroundTransparency = 1
 speedLabel.Text = "Process: " .. CFG.fulfillThreads .. "x"
 speedLabel.TextColor3 = Color3.fromRGB(200, 205, 220)
@@ -634,7 +636,7 @@ speedLabel.Parent = frame
 local function mkSmall(text, xOff, color)
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(0, 28, 0, 24)
-    b.Position = UDim2.new(1, xOff, 0, 380)
+    b.Position = UDim2.new(1, xOff, 0, 418)
     b.BackgroundColor3 = color
     b.Text = text
     b.TextColor3 = Color3.fromRGB(240, 240, 240)
@@ -672,17 +674,18 @@ local function mkStatus(y, color)
     return l
 end
 
-local counterLabel = mkStatus(408, Color3.fromRGB(140, 148, 168))
-local xrayStatus = mkStatus(426, Color3.fromRGB(180, 210, 255))
-local tpStatus = mkStatus(444, Color3.fromRGB(180, 200, 180))
-local arrowStatus = mkStatus(462, Color3.fromRGB(210, 200, 150))
-local spaceStatus = mkStatus(480, Color3.fromRGB(200, 220, 180))
-local buyStatus = mkStatus(498, Color3.fromRGB(220, 200, 160))
-local prestigeStatus = mkStatus(516, Color3.fromRGB(255, 200, 160))
+local counterLabel = mkStatus(446, Color3.fromRGB(140, 148, 168))
+local xrayStatus = mkStatus(464, Color3.fromRGB(180, 210, 255))
+local tpStatus = mkStatus(482, Color3.fromRGB(180, 200, 180))
+local arrowStatus = mkStatus(500, Color3.fromRGB(210, 200, 150))
+local spaceStatus = mkStatus(518, Color3.fromRGB(200, 220, 180))
+local buyStatus = mkStatus(536, Color3.fromRGB(220, 200, 160))
+local prestigeStatus = mkStatus(554, Color3.fromRGB(255, 200, 160))
+local giftStatus = mkStatus(572, Color3.fromRGB(255, 214, 130))
 
 local hint = Instance.new("TextLabel")
 hint.Size = UDim2.new(1, -20, 0, 16)
-hint.Position = UDim2.new(0, 10, 0, 536)
+hint.Position = UDim2.new(0, 10, 0, 596)
 hint.BackgroundTransparency = 1
 hint.Text = "Insert: hide/show"
 hint.TextColor3 = Color3.fromRGB(150, 150, 160)
@@ -726,6 +729,8 @@ table.insert(connections, UserInputService.InputBegan:Connect(function(input, gp
         state.autoBuyUpgrades = not state.autoBuyUpgrades
     elseif input.KeyCode == Enum.KeyCode.F10 then
         state.autoPrestige = not state.autoPrestige
+    elseif input.KeyCode == Enum.KeyCode.F4 then
+        state.autoOpenGifts = not state.autoOpenGifts
     end
 end))
 
@@ -903,6 +908,78 @@ table.insert(connections, RunService.RenderStepped:Connect(function()
 end))
 
 
+local collectRootAt = setmetatable({}, {__mode = "k"})
+
+local function collectKeyword(name)
+    local n = string.lower(name)
+    return n:find("gift", 1, true) or n:find("present", 1, true) or n:find("reward", 1, true)
+        or n:find("bonus", 1, true) or n:find("pickup", 1, true)
+end
+
+local function promptCollectable(p)
+    local s = string.lower((p.ActionText or "") .. " " .. (p.ObjectText or "") .. " " .. p.Name)
+    return s:find("open", 1, true) or s:find("collect", 1, true) or s:find("grab", 1, true)
+        or s:find("take", 1, true) or s:find("claim", 1, true) or s:find("pick", 1, true)
+        or s:find("receive", 1, true) or s:find("gift", 1, true) or s:find("present", 1, true)
+        or s:find("reward", 1, true) or s:find("bonus", 1, true)
+end
+
+local function collectFromRoot(d, root)
+    local parts, prompts, clicks = {}, {}, {}
+    if d:IsA("BasePart") then
+        parts[1] = d
+        for _, p in ipairs(d:GetDescendants()) do
+            if p:IsA("ProximityPrompt") and #prompts < 12 then
+                prompts[#prompts + 1] = p
+            elseif p:IsA("ClickDetector") and #clicks < 12 then
+                clicks[#clicks + 1] = p
+            end
+        end
+    else
+        for _, p in ipairs(d:GetDescendants()) do
+            if p:IsA("BasePart") and #parts < 60 then
+                parts[#parts + 1] = p
+            elseif p:IsA("ProximityPrompt") and #prompts < 12 then
+                prompts[#prompts + 1] = p
+            elseif p:IsA("ClickDetector") and #clicks < 12 then
+                clicks[#clicks + 1] = p
+            end
+        end
+    end
+    if firetouchinterest then
+        for _, p in ipairs(parts) do
+            if p:FindFirstChildWhichIsA("TouchTransmitter", true) then
+                pcall(function()
+                    firetouchinterest(root, p, 0)
+                    firetouchinterest(root, p, 1)
+                end)
+            end
+        end
+    end
+    for _, p in ipairs(prompts) do
+        if promptCollectable(p) then
+            pcall(function()
+                if fireproximityprompt then
+                    fireproximityprompt(p)
+                else
+                    p.HoldDuration = 0
+                    p:InputHoldBegin()
+                    task.delay(0.05, function()
+                        pcall(function() p:InputHoldEnd() end)
+                    end)
+                end
+            end)
+        end
+    end
+    for _, c in ipairs(clicks) do
+        pcall(function()
+            if fireclickdetector then fireclickdetector(c) end
+        end)
+    end
+end
+
+local collectScanAt = 0
+
 task.spawn(function()
     while running and alive() do
         task.wait(0.4)
@@ -922,6 +999,38 @@ task.spawn(function()
                             else
                                 teleportToCF(part.CFrame + Vector3.new(0, 2, 0))
                                 task.wait(0.1)
+                            end
+                        end
+                    end
+                end
+                local now = os.clock()
+                if now >= collectScanAt then
+                    collectScanAt = now + 1.2
+                    for _, d in ipairs(workspace:GetDescendants()) do
+                        if not running or not alive() or not state.autoCollect then break end
+                        if d:IsA("BasePart") or d:IsA("Model") then
+                            local cand = collectKeyword(d.Name)
+                            if not cand then
+                                local par = d.Parent
+                                if par and par:IsA("Folder") and collectKeyword(par.Name) then cand = true end
+                            end
+                            if cand then
+                                local skip = false
+                                local a = d.Parent
+                                while a and a ~= workspace do
+                                    if a:IsA("Model") and collectKeyword(a.Name) then
+                                        skip = true
+                                        break
+                                    end
+                                    a = a.Parent
+                                end
+                                if not skip and not (dropsFolder and d:IsDescendantOf(dropsFolder)) then
+                                    local last = collectRootAt[d] or 0
+                                    if now - last >= 0.8 then
+                                        collectRootAt[d] = now
+                                        pcall(collectFromRoot, d, root)
+                                    end
+                                end
                             end
                         end
                     end
@@ -1980,6 +2089,442 @@ local function pressGuiButton(btn, mode)
 
     return pressGuiButtonMouse(btn)
 end
+
+local function buttonDeepText(obj)
+    local t = getText(obj)
+    if t ~= "" then return t end
+    for _, ch in ipairs(obj:GetDescendants()) do
+        if ch:IsA("TextLabel") or ch:IsA("TextButton") then
+            local s = string.lower(ch.Text or "")
+            if s ~= "" then return s end
+        end
+    end
+    return ""
+end
+
+local function giftKindForButton(btn)
+    local node = btn
+    for _ = 1, 6 do
+        if not node or node:IsA("ScreenGui") then break end
+        local nm = string.lower(node.Name)
+        if nm:find("large", 1, true) or nm:find("big", 1, true) or nm:find("huge", 1, true) then
+            return "large"
+        end
+        if nm:find("normal", 1, true) or nm:find("mini", 1, true) or nm:find("small", 1, true) then
+            return "mini"
+        end
+        node = node.Parent
+    end
+    local p = btn.Parent
+    for _ = 1, 3 do
+        if not p or p:IsA("ScreenGui") then break end
+        for _, ch in ipairs(p:GetDescendants()) do
+            if ch:IsA("TextLabel") and isShown(ch) then
+                local s = string.lower(ch.Text or "")
+                if s:find("large gift", 1, true) then return "large" end
+                if s:find("mini gift", 1, true) then return "mini" end
+            end
+        end
+        p = p.Parent
+    end
+    return "mini"
+end
+
+local function findGiftRemote(kind)
+    local t = findMyTycoon()
+    if not t then return nil end
+    local remotes = t:FindFirstChild("Remotes")
+    if not remotes then return nil end
+    local exact = (kind == "large")
+        and {"OpenLargeGift", "OpenBigGift", "OpenHugeGift", "OpenLargePresent"}
+        or {"OpenMiniGift", "OpenSmallGift", "OpenNormalGift", "OpenGift"}
+    for _, n in ipairs(exact) do
+        local r = remotes:FindFirstChild(n)
+        if r and (r:IsA("RemoteFunction") or r:IsA("RemoteEvent")) then return r end
+    end
+    local fallback = nil
+    for _, r in ipairs(remotes:GetChildren()) do
+        if r:IsA("RemoteFunction") or r:IsA("RemoteEvent") then
+            local n = string.lower(r.Name)
+            if n:find("open", 1, true) and (n:find("gift", 1, true) or n:find("present", 1, true)) then
+                local isLarge = n:find("large", 1, true) or n:find("big", 1, true) or n:find("huge", 1, true)
+                if kind == "large" then
+                    if isLarge then return r end
+                elseif not isLarge then
+                    return r
+                elseif not fallback then
+                    fallback = r
+                end
+            end
+        end
+    end
+    if kind == "mini" then return fallback end
+    return nil
+end
+
+local giftAlertCache = nil
+local giftAlertAt = 0
+
+local function findGiftAlert()
+    local now = os.clock()
+    if now - giftAlertAt < 0.3 then return giftAlertCache end
+    giftAlertAt = now
+    giftAlertCache = nil
+    local hasMsg = false
+    local okByGui = {}
+    local anyOk = nil
+    for _, gui in ipairs(playerGui:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "LemonHelperGUI" then
+            local guiOk = nil
+            for _, d in ipairs(gui:GetDescendants()) do
+                if isShown(d) then
+                    if d:IsA("TextLabel") and not hasMsg then
+                        local s = string.lower(d.Text or "")
+                        if s:find("can not open", 1, true) or s:find("cannot open", 1, true)
+                            or s:find("can't open", 1, true) or s:find("couldn't open", 1, true)
+                            or (s:find("gift", 1, true) and s:find("try again", 1, true)) then
+                            hasMsg = true
+                        end
+                    elseif d:IsA("GuiButton") and not guiOk then
+                        local s = buttonDeepText(d)
+                        local nl = string.lower(d.Name)
+                        if s == "okay" or s == "ok" or s == "close" or nl:find("okay", 1, true) then
+                            guiOk = d
+                            if not anyOk then anyOk = d end
+                        end
+                    end
+                end
+            end
+            if guiOk then okByGui[gui] = guiOk end
+        end
+    end
+    if not hasMsg then return nil end
+    for gui, b in pairs(okByGui) do
+        local ng = string.lower(gui.Name)
+        if ng:find("important", 1, true) or ng:find("alert", 1, true) then
+            giftAlertCache = b
+            return b
+        end
+    end
+    giftAlertCache = anyOk
+    return anyOk
+end
+
+local function giftAncestorName(node)
+    local n = node
+    for _ = 1, 8 do
+        if not n then break end
+        local nm = string.lower(n.Name)
+        if nm:find("gift", 1, true) or nm:find("present", 1, true) or nm:find("christmas", 1, true) then
+            return nm
+        end
+        if n:IsA("ScreenGui") then break end
+        n = n.Parent
+    end
+    return nil
+end
+
+local function isGiftCountBadge(obj)
+    local cnt = 0
+    for _, d in ipairs(obj:GetDescendants()) do
+        cnt = cnt + 1
+        if cnt > 40 then break end
+        if d:IsA("TextLabel") and isShown(d) then
+            local s = string.gsub(d.Text or "", "%s+", "")
+            if string.match(s, "^%d+[xX]$") or string.match(s, "^[xX]%d+$")
+                or s:find("\195\151", 1, true) or s:find("\226\156\149", 1, true) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local giftHudList = {}
+local giftHudListAt = 0
+
+local function findGiftHudButtons()
+    local now = os.clock()
+    if now - giftHudListAt >= 0.5 then
+        giftHudListAt = now
+        local best, strong, badge, seen = {}, {}, {}, {}
+        for _, gui in ipairs(playerGui:GetChildren()) do
+            if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "LemonHelperGUI" then
+                for _, d in ipairs(gui:GetDescendants()) do
+                    local clickable = d:IsA("GuiButton")
+                    if not clickable and d:IsA("ImageLabel") then
+                        local a = d.Parent
+                        local insideBtn = false
+                        local guard = 0
+                        while a and not a:IsA("ScreenGui") and guard < 10 do
+                            guard = guard + 1
+                            if a:IsA("GuiButton") then
+                                insideBtn = true
+                                break
+                            end
+                            a = a.Parent
+                        end
+                        clickable = not insideBtn
+                    end
+                    if clickable and isShown(d) and not seen[d] then
+                        local nl = string.lower(d.Name)
+                        local t = d:IsA("GuiButton") and buttonDeepText(d) or ""
+                        local ga = giftAncestorName(d)
+                        local named = nl:find("gift", 1, true) or nl:find("present", 1, true)
+                            or t == "gifts" or t == "gift" or t == "presents"
+                            or t:find("gift", 1, true) or t:find("present", 1, true)
+                            or ga ~= nil
+                        local badged = isGiftCountBadge(d)
+                        if named or badged then
+                            seen[d] = true
+                            if named and badged then
+                                best[#best + 1] = d
+                            elseif named then
+                                strong[#strong + 1] = d
+                            else
+                                badge[#badge + 1] = d
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        local list = {}
+        for _, group in ipairs({best, strong, badge}) do
+            for _, d in ipairs(group) do list[#list + 1] = d end
+        end
+        giftHudList = list
+    end
+    local freshest = {}
+    for _, d in ipairs(giftHudList) do
+        if d and d.Parent and isShown(d) then freshest[#freshest + 1] = d end
+    end
+    return freshest
+end
+
+local function isGiftMenuOpen()
+    local xmas = playerGui:FindFirstChild("Christmas")
+    local gm = xmas and xmas:FindFirstChild("GiftMenu")
+    if gm and isShown(gm) then return true end
+    return false
+end
+
+local function giftHudDirect(btn)
+    if not getconnections then return false end
+    local fired = false
+    for _, sigName in ipairs({"MouseButton1Down", "MouseButton1Click", "Activated"}) do
+        local sig = btn[sigName]
+        if sig then
+            local ok, conns = pcall(getconnections, sig)
+            if ok and type(conns) == "table" then
+                for _, c in ipairs(conns) do
+                    if callConnection(c) then fired = true end
+                end
+            end
+        end
+    end
+    return fired
+end
+
+local function giftHudSignal(btn)
+    if not firesignal then return false end
+    local sent = false
+    for _, sigName in ipairs({"MouseButton1Down", "MouseButton1Click", "Activated"}) do
+        local sig = btn[sigName]
+        if sig then
+            pcall(firesignal, sig)
+            sent = true
+        end
+    end
+    return sent
+end
+
+local function tryGiftHudMethod(cand, m)
+    if not cand:IsA("GuiButton") then
+        if m == 1 then
+            return pressGuiButtonMouse(cand)
+        end
+        return false
+    end
+    if m == 1 then
+        return pressGuiButtonMouse(cand)
+    elseif m == 2 then
+        return giftHudDirect(cand)
+    else
+        return giftHudSignal(cand)
+    end
+end
+
+local function scanGiftUi()
+    local opens, openAll = {}, nil
+    local panelOpen = false
+    local hudBtn = nil
+    for _, gui in ipairs(playerGui:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "LemonHelperGUI" then
+            local guiHasGiftText = false
+            local guiHasRows = false
+            local guiOpens, guiOpenAll = {}, nil
+            for _, d in ipairs(gui:GetDescendants()) do
+                if isShown(d) then
+                    if d:IsA("GuiButton") then
+                        local t = buttonDeepText(d)
+                        local nl = string.lower(d.Name)
+                        local isOpenAll = t == "open all" or nl == "openall" or nl == "open_all"
+                        local isOpen = isOpenAll or t == "open" or t:sub(1, 5) == "open "
+                            or nl == "open" or nl:sub(1, 5) == "open "
+                        if isOpenAll then
+                            guiOpenAll = d
+                        elseif isOpen then
+                            guiOpens[#guiOpens + 1] = d
+                        end
+                        local ga = giftAncestorName(d)
+                        if isOpen and ga then
+                            guiHasGiftText = true
+                            guiHasRows = true
+                        end
+                        if ga and (ga:find("normal", 1, true) or ga:find("mini", 1, true)
+                            or ga:find("large", 1, true) or ga:find("big", 1, true)) then
+                            guiHasRows = true
+                        end
+                        if t:find("gift", 1, true) then guiHasGiftText = true end
+                        if not hudBtn then
+                            if t == "gifts" or t == "gift" or nl:find("gift", 1, true) then
+                                hudBtn = d
+                            end
+                        end
+                    elseif d:IsA("TextLabel") then
+                        local t = getText(d)
+                        if t:find("gift", 1, true) then guiHasGiftText = true end
+                        if t:find("mini gift", 1, true) or t:find("large gift", 1, true) then
+                            guiHasRows = true
+                        end
+                    end
+                end
+            end
+            if guiHasRows then panelOpen = true end
+            if guiHasGiftText and (guiOpenAll or #guiOpens > 0) then
+                panelOpen = true
+                if guiOpenAll then
+                    openAll = guiOpenAll
+                    opens = { guiOpenAll }
+                    break
+                end
+                for _, b in ipairs(guiOpens) do opens[#opens + 1] = b end
+            end
+        end
+    end
+    if openAll then return { openAll }, panelOpen, hudBtn end
+    return opens, panelOpen, hudBtn
+end
+
+local giftLastClick = 0
+local giftLastHudClick = 0
+local giftOpenCount = 0
+local giftAlertClickAt = 0
+local giftInterval = 0.2
+local giftHudPending = nil
+local giftHudPendingAt = 0
+local giftHudMethod = 1
+
+task.spawn(function()
+    while running and alive() do
+        task.wait(0.12)
+        if not alive() then break end
+        if not running or not alive() then break end
+        if state.autoOpenGifts then
+            local now = os.clock()
+            local alertBtn = findGiftAlert()
+            if alertBtn then
+                giftHudPending = nil
+                if now - giftAlertClickAt >= 0.3 then
+                    giftAlertClickAt = now
+                    pressGuiButton(alertBtn)
+                    giftAlertAt = 0
+                    giftInterval = math.min(1.5, giftInterval * 1.5)
+                    giftStatus.Text = string.format("gifts: alert, step %.2fs", giftInterval)
+                end
+            else
+                local opens, panelOpen, hudBtn = scanGiftUi()
+                local menuOpen = panelOpen or isGiftMenuOpen()
+                if menuOpen then
+                    giftHudPending = nil
+                    giftHudMethod = 1
+                    if #opens > 0 then
+                        if now - giftLastClick >= giftInterval then
+                            giftLastClick = now
+                            local btn, kind, fallback = nil, nil, nil
+                            for _, b in ipairs(opens) do
+                                local k = giftKindForButton(b)
+                                if k == "mini" then
+                                    btn = b
+                                    kind = k
+                                    break
+                                end
+                                if not fallback then fallback = b end
+                            end
+                            if not btn then
+                                btn = fallback or opens[1]
+                                kind = giftKindForButton(btn)
+                            end
+                            local remote = findGiftRemote(kind)
+                            local resText = ""
+                            if remote then
+                                local ok, r = pcall(function()
+                                    if remote:IsA("RemoteFunction") then
+                                        return remote:InvokeServer()
+                                    end
+                                    remote:FireServer()
+                                    return true
+                                end)
+                                resText = ok and tostring(r):sub(1, 14) or "err"
+                                if ok and r ~= false then
+                                    giftOpenCount = giftOpenCount + 1
+                                    giftInterval = math.max(0.18, giftInterval * 0.97)
+                                else
+                                    giftInterval = math.min(1.5, giftInterval * 1.25)
+                                end
+                                lastClickLog = string.format("gift %s via %s ok=%s res=%s",
+                                    kind, remote.Name, tostring(ok), tostring(r))
+                            else
+                                local ok = pressGuiButton(btn)
+                                resText = ok and "btn" or "fail"
+                                if ok then giftOpenCount = giftOpenCount + 1 end
+                                lastClickLog = string.format("gift %s via button ok=%s", kind, tostring(ok))
+                                if not ok then task.wait(0.3) end
+                            end
+                            giftStatus.Text = string.format("gifts: %d %s %s", giftOpenCount, kind, resText)
+                        end
+                    elseif giftStatus.Text ~= "gifts: menu open" then
+                        giftStatus.Text = "gifts: menu open"
+                    end
+                elseif giftHudPending then
+                    if now - giftHudPendingAt >= 0.7 then
+                        giftHudPending = nil
+                        giftHudMethod = (giftHudMethod % 3) + 1
+                    end
+                elseif now - giftLastHudClick >= 0.25 then
+                    local huds = findGiftHudButtons()
+                    local cand = huds[1] or hudBtn
+                    if cand then
+                        giftHudPending = cand
+                        giftHudPendingAt = now
+                        giftLastHudClick = now
+                        local ok = tryGiftHudMethod(cand, giftHudMethod)
+                        lastClickLog = string.format("gift hud m%d %s ok=%s",
+                            giftHudMethod, cand.Name, tostring(ok))
+                        giftStatus.Text = string.format("gifts: menu try %d %s",
+                            giftHudMethod, ok and "sent" or "no")
+                    else
+                        giftLastHudClick = now
+                        giftStatus.Text = "gifts: menu btn not found"
+                    end
+                end
+            end
+        elseif giftStatus.Text ~= "" then
+            giftStatus.Text = ""
+        end
+    end
+end)
 
 local function moveToPrompt(prompt)
     local part = partFromObj(prompt.Parent)
