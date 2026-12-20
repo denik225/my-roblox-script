@@ -750,26 +750,57 @@ local spLastPress = 0
 local spWasInside = false
 
 local function spFindTargets()
-    for _, gui in ipairs(playerGui:GetChildren()) do
+    local screens = {}
+    local cm = playerGui:FindFirstChild("ChristmasMinigames")
+    if cm then table.insert(screens, cm) end
+    for _, g in ipairs(playerGui:GetChildren()) do
+        if g ~= cm and g:IsA("ScreenGui") and g.Enabled and g.Name ~= "LemonHelperGUI" then
+            screens[#screens + 1] = g
+        end
+    end
+    for _, gui in ipairs(screens) do
         if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "LemonHelperGUI" then
-            local cObj, zObj = nil, nil
+            local zObj = nil
+            local pool = {}
             for _, obj in ipairs(gui:GetDescendants()) do
                 if obj:IsA("GuiObject") and isShown(obj) then
                     local sz = obj.AbsoluteSize
-                    if sz.Y >= 10 and sz.X >= 2 and obj.BackgroundTransparency < 0.9 then
+                    if sz.X >= 2 and sz.Y >= 8 and sz.X <= 40 and sz.Y <= 56 then
+                        local bgOk = obj.BackgroundTransparency < 0.9
+                        local imgOk = obj:IsA("ImageLabel") and obj.Image ~= ""
+                        if bgOk or imgOk then pool[#pool + 1] = obj end
+                    end
+                    if not zObj and sz.X >= 36 and sz.Y >= 10 and sz.Y <= 160
+                        and obj.BackgroundTransparency < 0.9 then
                         local c = obj.BackgroundColor3
-                        local isRed = c.R > 0.7 and c.G < 0.5 and c.B < 0.5
-                        local isYel = c.R > 0.7 and c.G > 0.6 and c.B < 0.5
-                        if isRed and sz.X <= 24 and not cObj then
-                            cObj = obj
-                        elseif isYel and sz.X >= 14 and not zObj then
-                            zObj = obj
-                        end
+                        if c.R > 0.7 and c.G > 0.6 and c.B < 0.5 then zObj = obj end
                     end
                 end
             end
-            if cObj and zObj and math.abs(cObj.AbsolutePosition.Y - zObj.AbsolutePosition.Y) < 40 then
-                return cObj, zObj
+            if zObj then
+                local zy = zObj.AbsolutePosition.Y + zObj.AbsoluteSize.Y * 0.5
+                local best, bestScore = nil, nil
+                for _, obj in ipairs(pool) do
+                    if obj ~= zObj then
+                        local oy = obj.AbsolutePosition.Y + obj.AbsoluteSize.Y * 0.5
+                        local dy = math.abs(oy - zy)
+                        if dy <= 50 then
+                            local score = dy
+                            local bc = obj.BackgroundColor3
+                            local red = bc.R > 0.7 and bc.G < 0.5 and bc.B < 0.5
+                            local warm = bc.R > 0.45 and bc.G > 0.2 and bc.B < 0.5
+                                and bc.R > bc.G and bc.G >= bc.B
+                            if red then score = dy - 100
+                            elseif warm then score = dy - 50 end
+                            if obj:IsA("ImageLabel") then score = score - 10 end
+                            if not best or score < bestScore then
+                                best = obj
+                                bestScore = score
+                            end
+                        end
+                    end
+                end
+                if best then return best, zObj end
             end
         end
     end
@@ -852,7 +883,7 @@ table.insert(connections, RunService.RenderStepped:Connect(function()
     local inZone = cx >= zx0 and cx <= zx1
 
     if crossed or inZone then
-        if not spWasInside then
+        if (not spWasInside) or (now - spLastPress) > 0.45 then
             spWasInside = true
             if (now - spLastPress) > CFG.spaceCooldown then
                 spLastPress = now
